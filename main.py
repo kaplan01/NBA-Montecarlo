@@ -18,7 +18,7 @@ from kivy.uix.label import Label
 from kivy.uix.modalview import ModalView
 from kivy.uix.screenmanager import Screen, ScreenManager, NoTransition
 from kivy.uix.scrollview import ScrollView
-from kivy.uix.spinner import Spinner
+from kivy.uix.spinner import Spinner, SpinnerOption
 from kivy.uix.textinput import TextInput
 from kivy.uix.togglebutton import ToggleButton
 from kivy import kivy_data_dir
@@ -41,6 +41,24 @@ if not os.path.exists(MONO):
 Window.clearcolor = BG
 _core = None          # core modülü (veri klasörü ayarlandıktan sonra import edilir)
 app_logic = None      # core.NBABetApp örneği
+
+
+def clean(text):
+    """Roboto'da olmayan emoji/ok simgelerini (kutu olarak görünenler) at."""
+    out = "".join(ch for ch in str(text) if ord(ch) < 0x2000 or 0x2010 <= ord(ch) <= 0x206F)
+    return out.strip()
+
+
+class WrapOption(SpinnerOption):
+    """Uzun metinleri alt satıra saran açılır liste öğesi."""
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.font_size = sp(11)
+        self.size_hint_y = None
+        self.height = dp(58)
+        self.halign = "center"
+        self.valign = "middle"
+        self.bind(width=lambda w, v: setattr(w, "text_size", (v - dp(12), None)))
 
 
 def hexcolor(h, default=DIM):
@@ -203,7 +221,7 @@ class MainScreen(Screen):
         content.add_widget(mk_label("NBA MONTE CARLO PRO v7.5", AMBER, 17, True))
         self.status = mk_label("", DIM, 11)
         content.add_widget(self.status)
-        a.status_lbl.listen(lambda p: (setattr(self.status, "text", p.get("text", "")),
+        a.status_lbl.listen(lambda p: (setattr(self.status, "text", clean(p.get("text", ""))),
                                        setattr(self.status, "color", hexcolor(p.get("fg", "#94a3b8")))))
 
         # üst butonlar
@@ -213,7 +231,7 @@ class MainScreen(Screen):
         self.fetch_btn = mk_button("", PANEL, SKY)
         self.fetch_btn.bind(on_release=safe(lambda *_: a.start_fetch_thread()))
         for b, px in ((self.slate_btn, a.slate_btn), (self.fetch_btn, a.fetch_btn)):
-            px.listen(lambda p, b=b: (setattr(b, "text", p.get("text", "")),
+            px.listen(lambda p, b=b: (setattr(b, "text", clean(p.get("text", ""))),
                                       setattr(b, "disabled", p.get("state") == "disabled")))
             r1.add_widget(b)
         content.add_widget(r1)
@@ -229,7 +247,12 @@ class MainScreen(Screen):
 
         # slate seçici
         content.add_widget(mk_label("Daily Slate:", AMBER, 12, True))
-        self.slate_spin = mk_spinner("", [])
+        self.slate_spin = mk_spinner("", [], option_cls=WrapOption)
+        self.slate_spin.height = dp(66)
+        self.slate_spin.font_size = sp(11)
+        self.slate_spin.halign = "center"
+        self.slate_spin.valign = "middle"
+        self.slate_spin.bind(width=lambda w, v: setattr(w, "text_size", (v - dp(16), None)))
         content.add_widget(self.slate_spin)
         a.slate_combo.listen(self._on_combo_props)
         a.slate_var.listen(lambda v: setattr(self.slate_spin, "text", v) if self.slate_spin.text != v else None)
@@ -315,7 +338,7 @@ class MainScreen(Screen):
         content.add_widget(scan)
         self.q_btn = mk_button("", (0.96, 0.45, 0.71, 1), (0.06, 0.09, 0.16, 1))
         self.q_btn.bind(on_release=safe(lambda *_: a.start_quarter_history_thread()))
-        a.quarter_btn.listen(lambda p: (setattr(self.q_btn, "text", p.get("text", "")),
+        a.quarter_btn.listen(lambda p: (setattr(self.q_btn, "text", clean(p.get("text", ""))),
                                         setattr(self.q_btn, "disabled", p.get("state") == "disabled")))
         content.add_widget(self.q_btn)
 
