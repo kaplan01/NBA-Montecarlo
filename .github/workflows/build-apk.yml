@@ -37,19 +37,29 @@ jobs:
 
       - name: Android SDK hazırla (build-tools 34)
         run: |
-          # İlk çalıştırma SDK'yı indirir; aidl hatasıyla durması beklenen bir şey
           buildozer -v android debug || true
           SDK=$HOME/.buildozer/android/platform/android-sdk
           SDKM=$(find $SDK -name sdkmanager -type f | head -1)
-          echo "sdkmanager: $SDKM"
           yes | $SDKM --sdk_root=$SDK --licenses || true
           $SDKM --sdk_root=$SDK "build-tools;34.0.0" "platforms;android-33" "platform-tools"
-          ls $SDK/build-tools
 
       - name: APK derle
-        run: buildozer -v android debug
+        shell: bash
+        run: |
+          set -o pipefail
+          buildozer -v android debug 2>&1 | tee build.log
 
-      - name: APK yükle
+      - name: Hata ozeti
+        if: failure()
+        shell: bash
+        run: |
+          echo "===== HATA SATIRLARI ====="
+          grep -n -i -E "error:|fatal error|Traceback|No matching|not found" build.log | head -15 || true
+          echo "===== ILK HATANIN CEVRESI ====="
+          LN=$(grep -n -i -m 1 -E "error:|fatal error|Traceback" build.log | cut -d: -f1)
+          if [ -n "$LN" ]; then sed -n "$((LN-20)),$((LN+20))p" build.log; fi
+
+      - name: APK yukle
         uses: actions/upload-artifact@v4
         with:
           name: nba-monte-carlo-apk
