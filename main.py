@@ -7,13 +7,16 @@ import os
 import sys
 import traceback
 
+from kivy.animation import Animation
 from kivy.app import App
 from kivy.clock import Clock
 from kivy.core.window import Window
 from kivy.metrics import dp, sp
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.button import Button
+from kivy.uix.floatlayout import FloatLayout
 from kivy.uix.gridlayout import GridLayout
+from kivy.uix.image import Image
 from kivy.uix.label import Label
 from kivy.uix.modalview import ModalView
 from kivy.uix.screenmanager import Screen, ScreenManager, NoTransition
@@ -209,6 +212,81 @@ class HeaderScreen(Screen):
     def refresh(self):
         pass
 
+
+
+# ------------------------------------------------------------------ AÇILIŞ ANİMASYONU
+def _asset(name):
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), name)
+
+
+class IntroScreen(Screen):
+    """Top düşer + zıplar, halkalar nabız gibi parlar, GOOOAL! yazısı + gol sesi."""
+
+    def __init__(self, nav, **kw):
+        super().__init__(**kw)
+        self.nav = nav
+        self._finished = False
+        self._sound = None
+        self._anims = []
+        root = FloatLayout()
+        self.rings = Image(source=_asset("rings.png"), size_hint=(None, None), size=(dp(340), dp(340)),
+                           pos_hint={"center_x": 0.5, "center_y": 0.58}, opacity=0)
+        self.ball = Image(source=_asset("ball.png"), size_hint=(None, None), size=(dp(180), dp(180)),
+                          pos_hint={"center_x": 0.5}, y=Window.height + dp(200))
+        self.goal = Label(text="GOOOAL!", color=(1.0, 0.93, 0.24, 1), bold=True, font_size=sp(8),
+                          opacity=0, size_hint=(1, None), height=dp(90),
+                          pos_hint={"center_x": 0.5, "center_y": 0.30})
+        self.sub = Label(text="NBA MONTE CARLO PRO", color=AMBER, bold=True, font_size=sp(14), opacity=0,
+                         size_hint=(1, None), height=dp(30), pos_hint={"center_x": 0.5, "center_y": 0.22})
+        for w in (self.rings, self.ball, self.goal, self.sub):
+            root.add_widget(w)
+        self.add_widget(root)
+
+    def on_enter(self, *a):
+        self._finished = False
+        target_y = Window.height * 0.58 - dp(90)
+        drop = Animation(y=target_y, d=1.0, t="out_bounce")
+        drop.start(self.ball)
+        pulse = (Animation(opacity=1.0, d=0.7, t="in_out_sine") + Animation(opacity=0.4, d=0.7, t="in_out_sine"))
+        pulse.repeat = True
+        pulse.start(self.rings)
+        grow = Animation(width=dp(380), height=dp(380), d=1.4, t="out_sine")
+        grow.start(self.rings)
+        Clock.schedule_once(self._play_sound, 0.30)
+        Clock.schedule_once(self._show_goal, 1.0)
+        Clock.schedule_once(self.finish, 3.6)
+        self._anims = [drop, pulse, grow]
+
+    def _play_sound(self, dt):
+        try:
+            from kivy.core.audio import SoundLoader
+            self._sound = SoundLoader.load(_asset("goal.wav"))
+            if self._sound:
+                self._sound.volume = 0.9
+                self._sound.play()
+        except Exception:
+            traceback.print_exc()
+
+    def _show_goal(self, dt):
+        Animation(font_size=sp(56), opacity=1, d=0.4, t="out_back").start(self.goal)
+        Animation(opacity=1, d=0.6).start(self.sub)
+
+    def on_touch_down(self, touch):
+        self.finish()
+        return True
+
+    def finish(self, *a):
+        if self._finished:
+            return
+        self._finished = True
+        for ev in (self._play_sound, self._show_goal, self.finish):
+            Clock.unschedule(ev)
+        try:
+            Animation.cancel_all(self.rings)
+            Animation.cancel_all(self.ball)
+        except Exception:
+            pass
+        self.nav("main")
 
 # ------------------------------------------------------------------ ANA EKRAN
 class MainScreen(Screen):
@@ -786,11 +864,13 @@ class NBAApp(App):
         app_logic = _core.NBABetApp()
         self.sm = ScreenManager(transition=NoTransition())
         nav = lambda name: setattr(self.sm, "current", name)
+        self.sm.add_widget(IntroScreen(nav, name="intro"))
         for name, cls in (("main", MainScreen), ("scan", ScanScreen), ("tracker", TrackerScreen),
                           ("gamelog", GameLogScreen), ("archive", ArchiveScreen), ("analysis", AnalysisScreen)):
             scr = cls(nav, name=name)
             self.sm.add_widget(scr)
         Window.bind(on_keyboard=self._on_key)
+        self.sm.current = "intro"
         Clock.schedule_once(lambda dt: app_logic._start_deferred_archive_sync(), 1.0)
         Clock.schedule_once(lambda dt: app_logic.start_startup_pipeline(), 0.6)
         return self.sm
