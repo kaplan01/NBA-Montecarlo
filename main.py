@@ -215,8 +215,17 @@ class HeaderScreen(Screen):
 
 
 # ------------------------------------------------------------------ AÇILIŞ ANİMASYONU
+APP_DIR = os.path.dirname(os.path.abspath(__file__))   # chdir'den ÖNCE hesaplanır
+
+
 def _asset(name):
-    return os.path.join(os.path.dirname(os.path.abspath(__file__)), name)
+    """Görsel/ses dosyasını uygulama klasöründe bulur (Android'de ANDROID_ARGUMENT)."""
+    for base in (os.environ.get("ANDROID_ARGUMENT"), APP_DIR, os.getcwd()):
+        if base:
+            p = os.path.join(base, name)
+            if os.path.exists(p):
+                return p
+    return ""
 
 
 class IntroScreen(Screen):
@@ -233,12 +242,19 @@ class IntroScreen(Screen):
                            pos_hint={"center_x": 0.5, "center_y": 0.58}, opacity=0)
         self.ball = Image(source=_asset("ball.png"), size_hint=(None, None), size=(dp(180), dp(180)),
                           pos_hint={"center_x": 0.5}, y=Window.height + dp(200))
+        for im in (self.rings, self.ball):
+            if im.texture is None:          # yüklenemediyse beyaz kutu çizme
+                im.color = (1, 1, 1, 0)
         self.goal = Label(text="GOOOAL!", color=(1.0, 0.93, 0.24, 1), bold=True, font_size=sp(8),
                           opacity=0, size_hint=(1, None), height=dp(90),
                           pos_hint={"center_x": 0.5, "center_y": 0.30})
         self.sub = Label(text="NBA MONTE CARLO PRO", color=AMBER, bold=True, font_size=sp(14), opacity=0,
                          size_hint=(1, None), height=dp(30), pos_hint={"center_x": 0.5, "center_y": 0.22})
-        for w in (self.rings, self.ball, self.goal, self.sub):
+        self.dbg = Label(text="", color=(0.58, 0.64, 0.72, 1), font_size=sp(10), size_hint=(1, None),
+                         height=dp(40), pos_hint={"center_x": 0.5, "center_y": 0.10},
+                         halign="center", valign="middle")
+        self.dbg.bind(width=lambda w, v: setattr(w, "text_size", (v - dp(20), None)))
+        for w in (self.rings, self.ball, self.goal, self.sub, self.dbg):
             root.add_widget(w)
         self.add_widget(root)
 
@@ -258,14 +274,36 @@ class IntroScreen(Screen):
         self._anims = [drop, pulse, grow]
 
     def _play_sound(self, dt):
-        try:
+        path = _asset("goal.wav")
+        if not path:
+            self._dbg("Ses dosyasi APK'da yok. buildozer.spec -> source.include_exts sonuna ,wav ekle")
+            return
+        errs = []
+        try:                                     # 1) Kivy / SDL2
             from kivy.core.audio import SoundLoader
-            self._sound = SoundLoader.load(_asset("goal.wav"))
+            self._sound = SoundLoader.load(path)
             if self._sound:
-                self._sound.volume = 0.9
+                self._sound.volume = 1.0
                 self._sound.play()
-        except Exception:
-            traceback.print_exc()
+                return
+            errs.append("SoundLoader None")
+        except Exception as exc:
+            errs.append(f"kivy:{type(exc).__name__}")
+        try:                                     # 2) Android MediaPlayer
+            from jnius import autoclass
+            MediaPlayer = autoclass("android.media.MediaPlayer")
+            self._mp = MediaPlayer()
+            self._mp.setDataSource(path)
+            self._mp.prepare()
+            self._mp.start()
+            return
+        except Exception as exc:
+            errs.append(f"android:{type(exc).__name__}")
+        self._dbg("Ses calinamadi: " + ", ".join(errs))
+
+    def _dbg(self, text):
+        print("[intro]", text)
+        self.dbg.text = text
 
     def _show_goal(self, dt):
         Animation(font_size=sp(56), opacity=1, d=0.4, t="out_back").start(self.goal)
